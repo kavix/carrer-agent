@@ -55,6 +55,12 @@ class FeedbackRequest(BaseModel):
     comment: Optional[str] = None
 
 
+class AgentChatRequest(BaseModel):
+    message: str
+    session_id: Optional[str] = None
+    user_id: str = "web-user"
+
+
 def create_app(repository: Optional[SafeMigrateRepository] = None) -> FastAPI:
     """Create the SafeMigrate FastAPI application."""
     app = FastAPI(
@@ -283,6 +289,46 @@ def create_app(repository: Optional[SafeMigrateRepository] = None) -> FastAPI:
     def submit_feedback(req: FeedbackRequest) -> dict[str, Any]:
         fb_id = repo.record_feedback(req.check_id, helpful=req.helpful, comment=req.comment)
         return {"feedback_id": fb_id, "status": "recorded"}
+
+    @app.post("/agent/chat")
+    async def agent_chat(req: AgentChatRequest) -> dict[str, Any]:
+        """Run the multi-agent SafeMigrate coordinator (local or RemoteA2aAgent)."""
+        from google.adk.runners import Runner
+        from google.adk.sessions import InMemorySessionService
+        from google.genai import types as genai_types
+
+        from carrer_agent.agents.coordinator import get_default_coordinator
+
+        session_service = InMemorySessionService()
+        coordinator = get_default_coordinator()
+        runner = Runner(
+            agent=coordinator,
+            app_name="safemigrate",
+            session_service=session_service,
+        )
+        session = await session_service.create_session(
+            app_name="safemigrate",
+            user_id=req.user_id,
+            session_id=req.session_id,
+        )
+        content = genai_types.Content(
+            role="user",
+            parts=[genai_types.Part.from_text(text=req.message)],
+        )
+        reply_parts: list[str] = []
+        async for event in runner.run_async(
+            user_id=req.user_id,
+            session_id=session.id,
+            new_message=content,
+        ):
+            if event.is_final_response() and event.content and event.content.parts:
+                for part in event.content.parts:
+                    if getattr(part, "text", None):
+                        reply_parts.append(part.text)
+        return {
+            "session_id": session.id,
+            "reply": "\n".join(reply_parts).strip(),
+        }
 
     @app.get("/admin/stats")
     def admin_stats() -> dict[str, Any]:

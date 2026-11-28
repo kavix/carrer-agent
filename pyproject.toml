@@ -12,6 +12,7 @@ dependencies = [
     "a2a-sdk>=1.3.1",
     "beautifulsoup4>=4.15.0",
     "google-adk>=1.18.0",
+    "httpx>=0.27.0",
     "litellm>=1.111.0",
     "pillow>=11.0.0",
     "psycopg[binary]>=3.2.0",
@@ -30,6 +31,7 @@ dev = [
 [project.scripts]
 safemigrate = "carrer_agent:main"
 safemigrate-ingest = "carrer_agent.ingestion.pipeline:cli_main"
+safemigrate-telegram = "carrer_agent.telegram_bot:cli_main"
 
 [tool.uv.build-backend]
 module-name = "carrer_agent"
