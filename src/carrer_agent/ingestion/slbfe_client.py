@@ -1,4 +1,4 @@
-"""Polite HTTP client for SLBFE public portals with Redis/memory caching."""
+"""Polite HTTP client for SLBFE public portals with in-memory caching."""
 
 import os
 import time
@@ -28,7 +28,7 @@ class SlbfeHttpClient:
         self.cache_ttl_seconds = cache_ttl_seconds
 
     def fetch_html(self, url: str, force_refresh: bool = False) -> str:
-        """Fetch HTML from an SLBFE URL, using Redis/memory cache when available."""
+        """Fetch HTML from an SLBFE URL, using in-memory cache when available."""
         cache_key = f"slbfe:html:{url}"
         if not force_refresh:
             cached = self.cache.get_json(cache_key)

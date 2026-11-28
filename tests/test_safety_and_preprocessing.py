@@ -44,3 +44,18 @@ def test_find_contact_returns_embassy_and_slbfe() -> None:
     phones = {c.phone for c in contacts}
     assert "1989" in phones
     assert any("UAE" in c.body for c in contacts)
+
+
+def test_find_contact_supports_expanded_embassies_and_aliases() -> None:
+    """Expanded Sri Lankan diplomatic missions and country aliases resolve cleanly."""
+    repo = InMemorySafeMigrateRepository()
+    for location, expected_text in [
+        ("United Arab Emirates", "UAE"),
+        ("United Kingdom", "United Kingdom"),
+        ("Korea", "South Korea"),
+        ("Oman", "Oman"),
+        ("Japan", "Japan"),
+        ("Romania", "Romania"),
+    ]:
+        contacts = find_contact(repo, situation="abroad_distress", location=location)
+        assert any(expected_text in c.body for c in contacts), f"Missing mission for {location}"

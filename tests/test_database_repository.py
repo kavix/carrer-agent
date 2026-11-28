@@ -22,7 +22,7 @@ def test_sql_repository_creates_seeds_and_queries(tmp_path: Path) -> None:
     assert len(repo.list_job_orders()) == 3
     assert len(repo.list_fee_limits()) == 5
     assert len(repo.list_contract_rules("UAE")) == 1
-    assert len(repo.list_contacts()) == 6
+    assert len(repo.list_contacts()) >= 50
 
     agency = lookup_agency(repo, name="Lanka Horizen", phone="0112345678")
     assert agency.agency_id == "ag-001"

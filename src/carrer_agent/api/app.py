@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 
 from carrer_agent.ingestion import ingest_slbfe_all
 from carrer_agent.models.schemas import ContractExtractionResult, Finding
-from carrer_agent.observability import configure_tracing, trace_agent_step
 from carrer_agent.repositories import SafeMigrateRepository, get_repository
 from carrer_agent.repositories.seed_data import SLBFE_AGENCY_SOURCE, SLBFE_CHARTER_SOURCE
 from carrer_agent.tools.agency import check_license_validity, lookup_agency
@@ -56,6 +55,12 @@ class FeedbackRequest(BaseModel):
     comment: Optional[str] = None
 
 
+class AgentChatRequest(BaseModel):
+    message: str
+    session_id: Optional[str] = None
+    user_id: str = "web-user"
+
+
 def create_app(repository: Optional[SafeMigrateRepository] = None) -> FastAPI:
     """Create the SafeMigrate FastAPI application."""
     app = FastAPI(
@@ -64,7 +69,6 @@ def create_app(repository: Optional[SafeMigrateRepository] = None) -> FastAPI:
         description="Sri Lanka Migrant Worker Recruitment Checker API",
     )
     repo = repository or get_repository()
-    configure_tracing()
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -286,19 +290,58 @@ def create_app(repository: Optional[SafeMigrateRepository] = None) -> FastAPI:
         fb_id = repo.record_feedback(req.check_id, helpful=req.helpful, comment=req.comment)
         return {"feedback_id": fb_id, "status": "recorded"}
 
+    @app.post("/agent/chat")
+    async def agent_chat(req: AgentChatRequest) -> dict[str, Any]:
+        """Run the multi-agent SafeMigrate coordinator (local or RemoteA2aAgent)."""
+        from google.adk.runners import Runner
+        from google.adk.sessions import InMemorySessionService
+        from google.genai import types as genai_types
+
+        from carrer_agent.agents.coordinator import get_default_coordinator
+
+        session_service = InMemorySessionService()
+        coordinator = get_default_coordinator()
+        runner = Runner(
+            agent=coordinator,
+            app_name="safemigrate",
+            session_service=session_service,
+        )
+        session = await session_service.create_session(
+            app_name="safemigrate",
+            user_id=req.user_id,
+            session_id=req.session_id,
+        )
+        content = genai_types.Content(
+            role="user",
+            parts=[genai_types.Part.from_text(text=req.message)],
+        )
+        reply_parts: list[str] = []
+        async for event in runner.run_async(
+            user_id=req.user_id,
+            session_id=session.id,
+            new_message=content,
+        ):
+            if event.is_final_response() and event.content and event.content.parts:
+                for part in event.content.parts:
+                    if getattr(part, "text", None):
+                        reply_parts.append(part.text)
+        return {
+            "session_id": session.id,
+            "reply": "\n".join(reply_parts).strip(),
+        }
+
     @app.get("/admin/stats")
     def admin_stats() -> dict[str, Any]:
         return repo.get_stats()
 
     @app.post("/admin/ingest")
     def admin_ingest(letters: str = "A", include_vacancies: bool = True) -> dict[str, Any]:
-        with trace_agent_step("safemigrate.admin_ingest", {"letters": letters}):
-            summary = ingest_slbfe_all(
-                repository=repo,  # type: ignore[arg-type]
-                letters=letters,
-                include_vacancies=include_vacancies,
-            )
-            return summary.model_dump(mode="json")
+        summary = ingest_slbfe_all(
+            repository=repo,  # type: ignore[arg-type]
+            letters=letters,
+            include_vacancies=include_vacancies,
+        )
+        return summary.model_dump(mode="json")
 
     @app.post("/webhook/whatsapp")
     def whatsapp_webhook(payload: dict[str, Any]) -> dict[str, Any]:

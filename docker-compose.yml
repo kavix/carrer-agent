@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: postgres:16-alpine
     environment:
       POSTGRES_USER: safemigrate
       POSTGRES_PASSWORD: safemigrate_dev_password
@@ -15,33 +15,35 @@ services:
       timeout: 5s
       retries: 5
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
-  jaeger:
-    image: jaegertracing/all-in-one:latest
-    ports:
-      - "16686:16686"
+  safemigrate-a2a:
+    build: .
+    command: ["/app/.venv/bin/uvicorn", "carrer_agent.a2a_server:agency_a2a_app", "--host", "0.0.0.0", "--port", "8001"]
+    env_file:
+      - .env
     environment:
-      COLLECTOR_OTLP_ENABLED: "true"
-
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:latest
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
-    volumes:
-      - ./config/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      SAFEMIGRATE_DATABASE_URL: postgresql+psycopg://safemigrate:safemigrate_dev_password@postgres:5432/safemigrate
     ports:
-      - "4317:4317"
-      - "4318:4318"
+      - "8001:8001"
     depends_on:
-      - jaeger
+      postgres:
+        condition: service_healthy
+
+  safemigrate-coordinator-a2a:
+    build: .
+    command: ["/app/.venv/bin/uvicorn", "carrer_agent.a2a_server:safemigrate_a2a_app", "--host", "0.0.0.0", "--port", "8002"]
+    env_file:
+      - .env
+    environment:
+      SAFEMIGRATE_DATABASE_URL: postgresql+psycopg://safemigrate:safemigrate_dev_password@postgres:5432/safemigrate
+      SAFEMIGRATE_USE_REMOTE_A2A: "true"
+      SAFEMIGRATE_AGENCY_A2A_URL: http://safemigrate-a2a:8001
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      safemigrate-a2a:
+        condition: service_started
 
   safemigrate-api:
     build: .
@@ -49,38 +51,27 @@ services:
       - .env
     environment:
       SAFEMIGRATE_DATABASE_URL: postgresql+psycopg://safemigrate:safemigrate_dev_password@postgres:5432/safemigrate
-      REDIS_URL: redis://redis:6379/0
-      AMP_OTEL_ENDPOINT: ${AMP_OTEL_ENDPOINT:-http://otel-collector:4318}
-      AMP_AGENT_API_KEY: ${AMP_AGENT_API_KEY:-}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      WSO2_AGENT_ID: safemigrate-checker
+      SAFEMIGRATE_USE_REMOTE_A2A: "true"
+      SAFEMIGRATE_AGENCY_A2A_URL: http://safemigrate-a2a:8001
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
-      otel-collector:
+      safemigrate-a2a:
         condition: service_started
 
-  safemigrate-a2a:
+  safemigrate-telegram:
     build: .
-    command: ["uv", "run", "uvicorn", "carrer_agent.a2a_server:agency_a2a_app", "--host", "0.0.0.0", "--port", "8001"]
+    profiles: ["telegram"]
+    command: ["/app/.venv/bin/safemigrate-telegram"]
     env_file:
       - .env
     environment:
-      SAFEMIGRATE_DATABASE_URL: postgresql+psycopg://safemigrate:safemigrate_dev_password@postgres:5432/safemigrate
-      REDIS_URL: redis://redis:6379/0
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      WSO2_AGENT_ID: safemigrate-agency-a2a
-    ports:
-      - "8001:8001"
+      SAFEMIGRATE_A2A_URL: http://safemigrate-coordinator-a2a:8002
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      safemigrate-coordinator-a2a:
+        condition: service_started
 
 volumes:
   postgres_data:

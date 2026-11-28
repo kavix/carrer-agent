@@ -1,4 +1,4 @@
-"""Tests for Redis/memory cache and SLBFE HTML parsers & ingestion pipeline."""
+"""Tests for in-memory cache and SLBFE HTML parsers & ingestion pipeline."""
 
 from pathlib import Path
 
@@ -52,9 +52,9 @@ SAMPLE_JOBS_HTML = """
 """
 
 
-def test_cache_falls_back_to_memory_when_redis_unavailable() -> None:
-    """Cache uses in-memory TTL store cleanly if Redis is not running."""
-    cache = SafeMigrateCache(redis_url="redis://127.0.0.1:63999/0")
+def test_cache_set_get_delete() -> None:
+    """In-memory cache stores, retrieves, and deletes entries."""
+    cache = SafeMigrateCache()
     assert cache.backend_name == "memory"
     cache.set_json("k1", {"ok": True}, ttl_seconds=60)
     assert cache.get_json("k1") == {"ok": True}

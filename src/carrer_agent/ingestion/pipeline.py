@@ -80,7 +80,7 @@ def cli_main() -> None:
         help="Alphabetical agency pages to ingest (e.g., 'A' or 'ABCDEFGHIJKLMNOPQRSTUVWXYZ').",
     )
     parser.add_argument("--skip-vacancies", action="store_true", help="Skip active job orders.")
-    parser.add_argument("--force-refresh", action="store_true", help="Bypass Redis/memory cache.")
+    parser.add_argument("--force-refresh", action="store_true", help="Bypass in-memory cache.")
     args = parser.parse_args()
 
     summary = ingest_slbfe_all(
