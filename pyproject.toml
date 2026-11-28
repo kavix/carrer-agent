@@ -3,6 +3,7 @@ name = "safemigrate"
 version = "0.1.0"
 description = "SafeMigrate: Sri Lanka Migrant Worker Recruitment Checker built with Google ADK"
 readme = "README.md"
+license = { text = "MIT" }
 authors = [
     { name = "kavix", email = "kavix@yahoo.com" }
 ]

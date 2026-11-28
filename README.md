@@ -1,6 +1,10 @@
 # SafeMigrate — Sri Lanka Migrant Worker Recruitment Checker
 
-**SafeMigrate** is an AI-powered verification assistant built with **Google ADK**, **Gemini**, and **Jev (TypeSafe System-1)** to help Sri Lankan migrant workers verify foreign employment agencies, job advertisements, recruitment fees, and employment contracts before paying money or signing anything.
+[![CI](https://github.com/kavix/safemigrate/actions/workflows/ci.yml/badge.svg)](https://github.com/kavix/safemigrate/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+
+**SafeMigrate** is an AI-powered verification assistant built with **Google ADK**, **Gemini / Groq**, and **Jev (TypeSafe System-1)** to help Sri Lankan migrant workers verify foreign employment agencies, job advertisements, recruitment fees, and employment contracts before paying money or signing anything.
 
 > **Important Disclaimer:** SafeMigrate provides informational checks grounded in official SLBFE data and fixed Python rules—not legal advice. It **never** declares a job *"safe"*. It reports **"No red flags found"**, **"Check these points"**, **"High risk, do not pay or sign"**, or **"Could not verify"**. For official verification or complaints, call the **SLBFE 24-hour hotline: `1989`**.
 
@@ -192,6 +196,10 @@ uv run pytest -v
 
 ---
 
-## Documentation
+## Documentation & Community
 
-See [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for the complete SafeMigrate design, data model, evaluation plan, and function-by-function documentation.
+- [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) — Full SafeMigrate design, data model, evaluation plan, and function reference
+- [CONTRIBUTING.md](CONTRIBUTING.md) — How to set up locally and contribute
+- [SECURITY.md](SECURITY.md) — Privacy commitments and vulnerability reporting
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Community standards
+- [LICENSE](LICENSE) — MIT License
