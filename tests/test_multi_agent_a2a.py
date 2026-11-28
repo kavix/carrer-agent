@@ -29,6 +29,7 @@ def test_coordinator_registers_all_sub_agents() -> None:
         "safety_triage_agent",
         "agency_vacancy_agent",
         "contract_forensics_agent",
+        "cross_validator_agent",
         "risk_report_agent",
     }
 

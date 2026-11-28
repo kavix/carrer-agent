@@ -5,7 +5,9 @@ from typing import Any, Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from carrer_agent.ingestion import ingest_slbfe_all
 from carrer_agent.models.schemas import ContractExtractionResult, Finding
+from carrer_agent.observability import configure_tracing, trace_agent_step
 from carrer_agent.repositories import SafeMigrateRepository, get_repository
 from carrer_agent.repositories.seed_data import SLBFE_AGENCY_SOURCE, SLBFE_CHARTER_SOURCE
 from carrer_agent.tools.agency import check_license_validity, lookup_agency
@@ -62,6 +64,7 @@ def create_app(repository: Optional[SafeMigrateRepository] = None) -> FastAPI:
         description="Sri Lanka Migrant Worker Recruitment Checker API",
     )
     repo = repository or get_repository()
+    configure_tracing()
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -286,6 +289,16 @@ def create_app(repository: Optional[SafeMigrateRepository] = None) -> FastAPI:
     @app.get("/admin/stats")
     def admin_stats() -> dict[str, Any]:
         return repo.get_stats()
+
+    @app.post("/admin/ingest")
+    def admin_ingest(letters: str = "A", include_vacancies: bool = True) -> dict[str, Any]:
+        with trace_agent_step("safemigrate.admin_ingest", {"letters": letters}):
+            summary = ingest_slbfe_all(
+                repository=repo,  # type: ignore[arg-type]
+                letters=letters,
+                include_vacancies=include_vacancies,
+            )
+            return summary.model_dump(mode="json")
 
     @app.post("/webhook/whatsapp")
     def whatsapp_webhook(payload: dict[str, Any]) -> dict[str, Any]:

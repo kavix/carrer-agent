@@ -381,6 +381,46 @@ def check_contract_terms_tool(
     }
 
 
+def cross_validate_findings_tool(
+    findings: Optional[list[dict[str, Any]]] = None,
+    offered_salary: Optional[float] = None,
+    demanded_fee_lkr: Optional[float] = None,
+    country: Optional[str] = None,
+    job_title: Optional[str] = None,
+    agency_id: Optional[str] = None,
+) -> dict:
+    """Cross-validate findings from specialist agents against SLBFE job orders.
+
+    Deduplicates findings, checks that every finding has a source citation,
+    and cross-checks salary/fee/vacancies against matched SLBFE job orders.
+    """
+    deduped: dict[tuple[str, str], Finding] = {}
+    for item in findings or []:
+        parsed = _coerce_finding(item)
+        deduped[(parsed.checker, parsed.label)] = parsed
+
+    if country and job_title:
+        vac = lookup_vacancy(_DEFAULT_REPO, country=country, job_title=job_title, agency_id=agency_id)
+        if vac.found and vac.matched_job_orders:
+            from carrer_agent.models.schemas import AdExtractionResult
+            from carrer_agent.tools.contract import cross_check_consistency
+
+            ad_stub = AdExtractionResult(advertised_salary=offered_salary) if offered_salary else None
+            for extra in cross_check_consistency(
+                ad=ad_stub,
+                job_order=vac.matched_job_orders[0],
+                demanded_fee_lkr=demanded_fee_lkr,
+            ):
+                deduped[(extra.checker, extra.label)] = extra
+
+    validated = list(deduped.values())
+    missing_citations = [f.label for f in validated if not f.source_url]
+    return {
+        "validated_findings": [f.model_dump(mode="json") for f in validated],
+        "missing_citations": missing_citations,
+    }
+
+
 def calculate_risk_score_tool(
     findings: Optional[list[dict[str, Any]]] = None,
     missing_key_data: bool = False,

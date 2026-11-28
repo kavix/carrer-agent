@@ -28,9 +28,11 @@ class AgencyRecord(BaseModel):
     issued_on: date
     expires_on: date
     address: str
+    district: Optional[str] = None
     phones: list[str] = Field(default_factory=list)
     email: Optional[str] = None
     owners: list[str] = Field(default_factory=list)
+    countries_recruiting: list[str] = Field(default_factory=list)
     source_url: str
     last_updated: date
 
@@ -55,6 +57,12 @@ class JobOrderRecord(BaseModel):
     country: str
     job_category: str
     positions: int
+    remaining_vacancies: Optional[int] = None
+    min_salary: Optional[str] = None
+    min_salary_amount: Optional[float] = None
+    min_salary_currency: Optional[str] = None
+    facilities: Optional[str] = None
+    max_chargeable_fee_lkr: Optional[float] = None
     approved_on: date
     source_url: str
     last_updated: date

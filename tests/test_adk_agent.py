@@ -23,7 +23,7 @@ from carrer_agent.tools.adk_tools import (
 def test_root_agent_registers_all_safemigrate_tools() -> None:
     """Verify the Google ADK coordinator is configured with all specialist sub-agents."""
     assert root_agent.name == "safemigrate_checker"
-    assert len(root_agent.sub_agents) == 4
+    assert len(root_agent.sub_agents) == 5
     assert root_agent.on_model_error_callback is not None
 
 
@@ -36,7 +36,7 @@ def test_adk_tool_wrappers_return_json_dicts() -> None:
     assert agency["agency_id"] == "ag-001"
     assert agency["findings"] == []
 
-    missing_agency = lookup_agency_tool(name="asliya wide")
+    missing_agency = lookup_agency_tool(name="zzzz_nonexistent_agency_xyz")
     assert missing_agency["match_status"] == "not_found"
     assert len(missing_agency["findings"]) == 1
 

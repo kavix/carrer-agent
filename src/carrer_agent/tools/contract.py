@@ -9,6 +9,7 @@ from carrer_agent.models.schemas import (
     AgencyLookupResult,
     ContractExtractionResult,
     Finding,
+    JobOrderRecord,
 )
 from carrer_agent.repositories.base import SafeMigrateRepository
 
@@ -115,13 +116,17 @@ def cross_check_consistency(
     agency: Optional[AgencyLookupResult] = None,
     ad: Optional[AdExtractionResult] = None,
     contract: Optional[ContractExtractionResult] = None,
+    job_order: Optional[JobOrderRecord] = None,
+    demanded_fee_lkr: Optional[float] = None,
 ) -> list[Finding]:
-    """Compare ad, contract, and official agency records for mismatches.
+    """Compare ad, contract, SLBFE job order, and agency records for mismatches.
 
     Args:
         agency: Optional agency verification result.
         ad: Optional extracted job ad fields.
         contract: Optional extracted contract fields.
+        job_order: Optional matched SLBFE JobOrderRecord.
+        demanded_fee_lkr: Optional recruitment fee demanded from the worker.
 
     Returns:
         List of Finding objects describing any cross-document discrepancies.
@@ -179,5 +184,62 @@ def cross_check_consistency(
                 source_date=agency.last_updated.isoformat() if agency.last_updated else None,
             )
         )
+
+    if job_order is not None:
+        if job_order.remaining_vacancies is not None and job_order.remaining_vacancies <= 0:
+            findings.append(
+                Finding(
+                    checker="cross_checker",
+                    label="job_order_vacancies_filled",
+                    severity="warning",
+                    points=20,
+                    evidence_text="SLBFE shows 0 remaining unfilled vacancies for this job order.",
+                    source_url=job_order.source_url,
+                    source_date=job_order.last_updated.isoformat(),
+                )
+            )
+        if (
+            demanded_fee_lkr is not None
+            and job_order.max_chargeable_fee_lkr is not None
+            and demanded_fee_lkr > job_order.max_chargeable_fee_lkr
+        ):
+            findings.append(
+                Finding(
+                    checker="cross_checker",
+                    label="fee_exceeds_job_order_maximum",
+                    severity="high",
+                    points=30,
+                    evidence_text=(
+                        f"Demanded fee ({demanded_fee_lkr:,.0f} LKR) exceeds SLBFE job-order "
+                        f"Maximum Chargable Amount ({job_order.max_chargeable_fee_lkr:,.0f} LKR)."
+                    ),
+                    source_url=job_order.source_url,
+                    source_date=job_order.last_updated.isoformat(),
+                )
+            )
+        offered_salary = (
+            contract.monthly_salary
+            if contract and contract.monthly_salary is not None
+            else (ad.advertised_salary if ad else None)
+        )
+        if (
+            offered_salary is not None
+            and job_order.min_salary_amount is not None
+            and offered_salary < job_order.min_salary_amount
+        ):
+            findings.append(
+                Finding(
+                    checker="cross_checker",
+                    label="salary_below_slbfe_minimum",
+                    severity="high",
+                    points=30,
+                    evidence_text=(
+                        f"Offered salary ({offered_salary}) is below SLBFE Minimum Salary "
+                        f"({job_order.min_salary or job_order.min_salary_amount})."
+                    ),
+                    source_url=job_order.source_url,
+                    source_date=job_order.last_updated.isoformat(),
+                )
+            )
 
     return findings

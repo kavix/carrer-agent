@@ -10,6 +10,7 @@ from carrer_agent.tools.adk_tools import (
     check_fee_tool,
     check_license_validity_tool,
     create_handoff_summary_tool,
+    cross_validate_findings_tool,
     detect_scam_patterns_tool,
     find_contact_tool,
     lookup_agency_tool,
@@ -67,6 +68,21 @@ def create_contract_forensics_agent() -> Agent:
     )
 
 
+def create_cross_validator_agent() -> Agent:
+    """Create a fresh Cross-Agent Validator verifying citations, min salary, and max fee."""
+    return Agent(
+        name="cross_validator_agent",
+        model=select_primary_model(),
+        description="Cross-validates findings across agency, vacancy, and contract agents.",
+        instruction=(
+            "Call `cross_validate_findings_tool` to deduplicate findings, verify every finding has a "
+            "source citation, and cross-check salary/fee/vacancies against SLBFE job orders."
+        ),
+        on_model_error_callback=fallback_on_model_error,
+        tools=[cross_validate_findings_tool],
+    )
+
+
 def create_risk_report_agent() -> Agent:
     """Create a fresh Deterministic Risk Scoring & Report specialist agent."""
     return Agent(
@@ -85,4 +101,5 @@ def create_risk_report_agent() -> Agent:
 safety_triage_agent = create_safety_triage_agent()
 agency_vacancy_agent = create_agency_vacancy_agent()
 contract_forensics_agent = create_contract_forensics_agent()
+cross_validator_agent = create_cross_validator_agent()
 risk_report_agent = create_risk_report_agent()

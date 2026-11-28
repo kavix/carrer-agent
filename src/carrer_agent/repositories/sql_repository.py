@@ -159,9 +159,11 @@ class SqlSafeMigrateRepository(SafeMigrateRepository):
             issued_on=row.issued_on,
             expires_on=row.expires_on,
             address=row.address,
+            district=row.district,
             phones=list(row.phones or []),
             email=row.email,
             owners=list(row.owners or []),
+            countries_recruiting=list(row.countries_recruiting or []),
             source_url=row.source_url,
             last_updated=row.last_updated,
         )
@@ -202,12 +204,74 @@ class SqlSafeMigrateRepository(SafeMigrateRepository):
                     country=r.country,
                     job_category=r.job_category,
                     positions=r.positions,
+                    remaining_vacancies=r.remaining_vacancies,
+                    min_salary=r.min_salary,
+                    min_salary_amount=r.min_salary_amount,
+                    min_salary_currency=r.min_salary_currency,
+                    facilities=r.facilities,
+                    max_chargeable_fee_lkr=r.max_chargeable_fee_lkr,
                     approved_on=r.approved_on,
                     source_url=r.source_url,
                     last_updated=r.last_updated,
                 )
                 for r in rows
             ]
+
+    def upsert_agencies(self, records: list[AgencyRecord]) -> int:
+        """Insert or update agency records by ID/license number."""
+        if not records:
+            return 0
+        with self._session_factory() as session:
+            for a in records:
+                session.merge(
+                    AgencyRow(
+                        id=a.id,
+                        name=a.name,
+                        aliases=a.aliases,
+                        license_no=a.license_no,
+                        status=a.status,
+                        issued_on=a.issued_on,
+                        expires_on=a.expires_on,
+                        address=a.address,
+                        district=a.district,
+                        phones=a.phones,
+                        email=a.email,
+                        owners=a.owners,
+                        countries_recruiting=a.countries_recruiting,
+                        source_url=a.source_url,
+                        last_updated=a.last_updated,
+                    )
+                )
+            session.commit()
+        return len(records)
+
+    def upsert_job_orders(self, records: list[JobOrderRecord]) -> int:
+        """Insert or update job order records by ID."""
+        if not records:
+            return 0
+        with self._session_factory() as session:
+            for j in records:
+                session.merge(
+                    JobOrderRow(
+                        id=j.id,
+                        agency_id=j.agency_id,
+                        foreign_employer=j.foreign_employer,
+                        country=j.country,
+                        job_category=j.job_category,
+                        positions=j.positions,
+                        remaining_vacancies=j.remaining_vacancies,
+                        min_salary=j.min_salary,
+                        min_salary_amount=j.min_salary_amount,
+                        min_salary_currency=j.min_salary_currency,
+                        facilities=j.facilities,
+                        max_chargeable_fee_lkr=j.max_chargeable_fee_lkr,
+                        approved_on=j.approved_on,
+                        source_url=j.source_url,
+                        last_updated=j.last_updated,
+                    )
+                )
+            session.commit()
+        return len(records)
 
     def list_fee_limits(self) -> list[FeeLimitRecord]:
         with self._session_factory() as session:

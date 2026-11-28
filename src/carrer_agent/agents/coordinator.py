@@ -8,6 +8,7 @@ from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
 from carrer_agent.agents.specialists import (
     create_agency_vacancy_agent,
     create_contract_forensics_agent,
+    create_cross_validator_agent,
     create_risk_report_agent,
     create_safety_triage_agent,
 )
@@ -49,6 +50,7 @@ def build_coordinator_agent(
             create_safety_triage_agent(),
             agency_subagent,
             create_contract_forensics_agent(),
+            create_cross_validator_agent(),
             create_risk_report_agent(),
         ],
     )
