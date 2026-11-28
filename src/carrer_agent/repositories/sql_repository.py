@@ -50,8 +50,27 @@ class SqlSafeMigrateRepository(SafeMigrateRepository):
         Base.metadata.create_all(self.engine)
 
     def seed_if_empty(self) -> None:
-        """Populate initial SLBFE seed records when the agencies table is empty."""
+        """Populate initial SLBFE seed records and ensure all SEED_CONTACTS exist."""
         with self._session_factory() as session:
+            existing_contact_ids = set(session.scalars(select(OfficialContactRow.id)).all())
+            missing_contacts = [
+                OfficialContactRow(
+                    id=c.id,
+                    body=c.body,
+                    purpose=c.purpose,
+                    situations=c.situations,
+                    country=c.country,
+                    phone=c.phone,
+                    url=c.url,
+                    language_support=list(c.language_support),
+                )
+                for c in SEED_CONTACTS
+                if c.id not in existing_contact_ids
+            ]
+            if missing_contacts:
+                session.add_all(missing_contacts)
+                session.commit()
+
             count = session.scalar(select(func.count()).select_from(AgencyRow)) or 0
             if count > 0:
                 return
@@ -130,21 +149,6 @@ class SqlSafeMigrateRepository(SafeMigrateRepository):
                         source_url=r.source_url,
                     )
                     for r in SEED_CONTRACT_RULES
-                ]
-            )
-            session.add_all(
-                [
-                    OfficialContactRow(
-                        id=c.id,
-                        body=c.body,
-                        purpose=c.purpose,
-                        situations=c.situations,
-                        country=c.country,
-                        phone=c.phone,
-                        url=c.url,
-                        language_support=list(c.language_support),
-                    )
-                    for c in SEED_CONTACTS
                 ]
             )
             session.commit()

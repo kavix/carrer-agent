@@ -78,6 +78,27 @@ def detect_emergency_signal(
     )
 
 
+_COUNTRY_ALIASES: dict[str, str] = {
+    "united arab emirates": "uae",
+    "u.a.e": "uae",
+    "u a e": "uae",
+    "dubai": "uae",
+    "abu dhabi": "uae",
+    "united states": "usa",
+    "united states of america": "usa",
+    "u.s.a": "usa",
+    "us": "usa",
+    "united kingdom": "uk",
+    "great britain": "uk",
+    "britain": "uk",
+    "england": "uk",
+    "saudi": "saudi arabia",
+    "ksa": "saudi arabia",
+    "korea": "south korea",
+    "republic of korea": "south korea",
+}
+
+
 def find_contact(
     repository: SafeMigrateRepository,
     situation: str,
@@ -96,7 +117,8 @@ def find_contact(
     """
     contacts = repository.list_contacts()
     situation_key = situation.strip().lower()
-    country_key = location.strip().lower() if location else None
+    raw_country = location.strip().lower() if location else None
+    country_key = _COUNTRY_ALIASES.get(raw_country, raw_country) if raw_country else None
 
     exact_matches: list[OfficialContact] = []
     general_matches: list[OfficialContact] = []
