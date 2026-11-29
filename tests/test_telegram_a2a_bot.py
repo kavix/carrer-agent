@@ -80,6 +80,12 @@ def test_a2a_chat_bridge_tracks_and_resets_context() -> None:
     assert fake.requests[2].message.context_id == ""
 
 
+def test_a2a_chat_bridge_normalizes_missing_scheme() -> None:
+    """Bare domains (e.g. Railway public domains) default to https://."""
+    assert A2AChatBridge(a2a_url="my-app.up.railway.app").a2a_url == "https://my-app.up.railway.app"
+    assert A2AChatBridge(a2a_url="a2a.railway.internal:8002").a2a_url == "http://a2a.railway.internal:8002"
+
+
 def test_telegram_bot_runner_commands_and_a2a_forwarding() -> None:
     """TelegramBotRunner handles /start, /reset, /agency, and plain messages."""
     sent_payloads: list[dict[str, Any]] = []

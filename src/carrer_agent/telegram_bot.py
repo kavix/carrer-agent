@@ -73,9 +73,13 @@ class A2AChatBridge:
         a2a_url: Optional[str] = None,
         client: Optional[Client] = None,
     ) -> None:
-        self.a2a_url = (
+        raw_url = (
             a2a_url or os.getenv("SAFEMIGRATE_A2A_URL", "http://localhost:8002")
-        ).rstrip("/")
+        ).strip().rstrip("/")
+        if raw_url and not raw_url.startswith(("http://", "https://")):
+            scheme = "http://" if ("localhost" in raw_url or "127.0.0.1" in raw_url or ".internal" in raw_url) else "https://"
+            raw_url = scheme + raw_url
+        self.a2a_url = raw_url
         self._client = client
         self._contexts: dict[int, str] = {}
 
