@@ -1,8 +1,10 @@
 """FastAPI gateway wiring modular routers, security middleware, and A2A."""
 
+import os
 from typing import Optional
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from carrer_agent.api.routers.admin import create_admin_router
 from carrer_agent.api.routers.agent import create_agent_router
@@ -28,6 +30,27 @@ __all__ = [
     "create_app",
 ]
 
+DEFAULT_DEV_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
+
+
+def _cors_origins() -> list[str]:
+    """Resolve allowed browser origins from the environment.
+
+    Unset defaults to local development origins; production fails closed.
+    An explicitly set (even empty) value is treated as the complete allowlist.
+    """
+    raw = os.getenv("SAFEMIGRATE_CORS_ORIGINS")
+    if raw is None:
+        env = os.getenv("SAFEMIGRATE_ENV", "development").strip().lower()
+        return [] if env == "production" else list(DEFAULT_DEV_CORS_ORIGINS)
+
+    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    if "*" in origins:
+        raise ValueError(
+            "SAFEMIGRATE_CORS_ORIGINS must list explicit origins; '*' is not allowed."
+        )
+    return origins
+
 
 def create_app(
     repository: Optional[SafeMigrateRepository] = None,
@@ -48,6 +71,16 @@ def create_app(
         lifespan=a2a_lifespan,
     )
     app.add_middleware(SecurityHeadersMiddleware)
+    # Registered last so CORS is the outermost middleware and its headers are
+    # present even on responses produced by the security middleware.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins(),
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "X-API-Key", "Authorization"],
+        allow_credentials=False,
+        max_age=600,
+    )
 
     repo = repository or get_repository()
 

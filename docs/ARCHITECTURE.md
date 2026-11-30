@@ -62,6 +62,7 @@ The modular routers in [`src/carrer_agent/api/routers/`](../src/carrer_agent/api
 - **Rate Limiting (`SlidingWindowRateLimiter`)**: Limits `POST /agent/chat` per client IP (`SAFEMIGRATE_RATE_LIMIT_PER_MIN`, default `30`).
 - **WhatsApp Signature (`verify_whatsapp_signature`)**: Validates Meta `X-Hub-Signature-256` when `WHATSAPP_APP_SECRET` is configured.
 - **Security Headers (`SecurityHeadersMiddleware`)**: Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/check/*` and `/admin/*`.
+- **CORS (`CORSMiddleware`)**: Allows browser clients (`safemigrate-ui`, WebMCP tools) from `SAFEMIGRATE_CORS_ORIGINS` for `GET`/`POST`/`OPTIONS` with `Content-Type`, `X-API-Key`, and `Authorization`. Unset defaults to local dev origins; production fails closed.
 
 ---
 
@@ -134,6 +135,7 @@ Defined in [`src/carrer_agent/repositories/db_models.py`](../src/carrer_agent/re
 | `SAFEMIGRATE_A2A_URL` | `http://localhost:8002` | `safemigrate-telegram` → Coordinator A2A Server |
 | `TELEGRAM_BOT_TOKEN` | — | `safemigrate-telegram` |
 | `SAFEMIGRATE_ENV` | `development` | `api/security.py` (`production` enforces `SAFEMIGRATE_ADMIN_KEY`) |
+| `SAFEMIGRATE_CORS_ORIGINS` | dev origins / none in production | `api/app.py` (`CORSMiddleware` allowlist) |
 | `SAFEMIGRATE_ADMIN_KEY` | — | `api/security.py` (`X-API-Key` / `Bearer` for `/admin/*`) |
 | `SAFEMIGRATE_RATE_LIMIT_PER_MIN` | `30` | `api/routers/agent.py` (`SlidingWindowRateLimiter`) |
 | `WHATSAPP_APP_SECRET` | — | `api/security.py` (`X-Hub-Signature-256` verification) |
