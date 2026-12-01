@@ -370,9 +370,6 @@ def create_app(
         res = full_check_endpoint(FullCheckRequest(message_text=text, channel="whatsapp"))
         return {"received_text": bool(text), "result": res}
 
-    if a2a_app is not None:
-        app.mount("/", a2a_app)
-
     return app
 
 
