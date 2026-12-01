@@ -61,12 +61,24 @@ class AgentChatRequest(BaseModel):
     user_id: str = "web-user"
 
 
-def create_app(repository: Optional[SafeMigrateRepository] = None) -> FastAPI:
+def create_app(
+    repository: Optional[SafeMigrateRepository] = None,
+    mount_a2a: bool = True,
+) -> FastAPI:
     """Create the SafeMigrate FastAPI application."""
+    a2a_app = None
+    a2a_lifespan = None
+    if mount_a2a:
+        from carrer_agent.a2a_server import safemigrate_a2a_app
+
+        a2a_app = safemigrate_a2a_app
+        a2a_lifespan = getattr(a2a_app.router, "lifespan_context", None)
+
     app = FastAPI(
         title="SafeMigrate API",
         version="0.1.0",
         description="Sri Lanka Migrant Worker Recruitment Checker API",
+        lifespan=a2a_lifespan,
     )
     repo = repository or get_repository()
 
@@ -357,6 +369,9 @@ def create_app(repository: Optional[SafeMigrateRepository] = None) -> FastAPI:
 
         res = full_check_endpoint(FullCheckRequest(message_text=text, channel="whatsapp"))
         return {"received_text": bool(text), "result": res}
+
+    if a2a_app is not None:
+        app.mount("/", a2a_app)
 
     return app
 
