@@ -57,3 +57,14 @@ def test_a2a_apps_serve_agent_card() -> None:
         resp = client.get("/.well-known/agent-card.json")
         assert resp.status_code == 200
         assert resp.json()["name"] == "safemigrate_checker"
+
+
+def test_fastapi_app_mounts_a2a_and_keeps_health() -> None:
+    """FastAPI app serves both /health and A2A /.well-known/agent-card.json."""
+    from carrer_agent.api.app import create_app
+
+    with TestClient(create_app()) as client:
+        assert client.get("/health").status_code == 200
+        card_resp = client.get("/.well-known/agent-card.json")
+        assert card_resp.status_code == 200
+        assert card_resp.json()["name"] == "safemigrate_checker"
