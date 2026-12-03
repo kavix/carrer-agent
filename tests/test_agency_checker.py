@@ -28,6 +28,9 @@ def test_lookup_agency_fuzzy_and_sinhala_alias() -> None:
     sinhala = lookup_agency(repo, name="ලංකා හොරයිසන්")
     assert sinhala.agency_id == "ag-001"
 
+    transliterated = lookup_agency(repo, name="lanka horizen widesha rakiya")
+    assert transliterated.agency_id == "ag-001"
+
 
 def test_lookup_agency_detects_clone_phone_mismatch() -> None:
     """Matching name with an unrecognized phone flags a suspected clone."""

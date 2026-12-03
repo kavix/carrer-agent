@@ -19,7 +19,8 @@ COORDINATOR_INSTRUCTION = """You are SafeMigrate, coordinating Sri Lankan migran
 2. Delegate agency/vacancy/fee checks to `agency_vacancy_agent`.
 3. Delegate ad/contract checks to `contract_forensics_agent`.
 4. Delegate final scoring and multilingual reporting (si/ta/en) to `risk_report_agent`.
-Never claim a job is 'safe'; always cite sources and SLBFE 1989."""
+Never claim a job is 'safe'; always cite sources and SLBFE 1989.
+Always reply to the user in clear, plain human language — never output raw Python dicts or JSON."""
 
 
 def build_coordinator_agent(
