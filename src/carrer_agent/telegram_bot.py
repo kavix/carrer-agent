@@ -1,7 +1,9 @@
 """Telegram bot acting as an A2A client for the SafeMigrate coordinator."""
 
 import argparse
+import ast
 import asyncio
+import json
 import logging
 import os
 from typing import Any, Optional
@@ -36,6 +38,64 @@ def _parts_to_text(parts: Any) -> list[str]:
         if text:
             texts.append(text)
     return texts
+
+
+def _parse_raw_dict_text(text: str) -> Optional[dict[str, Any]]:
+    """Return parsed dict if text is a raw JSON or Python dict literal, else None."""
+    stripped = text.strip()
+    if not (stripped.startswith("{") and stripped.endswith("}")):
+        return None
+    for parser in (json.loads, ast.literal_eval):
+        try:
+            parsed = parser(stripped)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            continue
+    return None
+
+
+def _format_raw_payload(payload: dict[str, Any]) -> str:
+    """Convert a raw SafeMigrate tool/findings dict into a readable Telegram reply."""
+    lines: list[str] = []
+    findings = payload.get("findings")
+    if isinstance(findings, list) and findings:
+        for item in findings:
+            if isinstance(item, dict):
+                sev = str(item.get("severity", "info")).upper()
+                ev = str(item.get("evidence_text") or item.get("label") or "").strip()
+                src = str(item.get("source_url") or "").strip()
+                if ev:
+                    lines.append(f"[{sev}] {ev}" + (f"\nSource: {src}" if src else ""))
+    elif payload.get("official_name"):
+        lines.append(
+            f"Agency: {payload['official_name']} (Licence {payload.get('license_no', 'N/A')}, "
+            f"Status: {payload.get('status', 'unknown')})"
+        )
+
+    if not lines:
+        return "Could not format the verification result. Please verify directly with SLBFE on 1989."
+
+    lines.append("\nFor official verification or complaints, call SLBFE 24-hour hotline: 1989.")
+    return "\n\n".join(lines)
+
+
+def clean_a2a_chunks(chunks: list[str]) -> str:
+    """Prefer human-readable A2A text and gracefully format raw dict dumps if needed."""
+    prose: list[str] = []
+    raw_dicts: list[dict[str, Any]] = []
+    for chunk in chunks:
+        parsed = _parse_raw_dict_text(chunk)
+        if parsed is not None:
+            raw_dicts.append(parsed)
+        elif chunk.strip():
+            prose.append(chunk.strip())
+
+    if prose:
+        return "\n\n".join(prose)
+    if raw_dicts:
+        return _format_raw_payload(raw_dicts[-1])
+    return "Could not get a response from SafeMigrate. Please try again."
 
 
 def extract_text_from_stream_response(event: types.StreamResponse) -> tuple[Optional[str], list[str]]:
@@ -112,9 +172,7 @@ class A2AChatBridge:
                 if chunk not in collected:
                     collected.append(chunk)
 
-        if not collected:
-            return "Could not get a response from SafeMigrate. Please try again."
-        return "\n\n".join(collected)
+        return clean_a2a_chunks(collected)
 
 
 class TelegramBotRunner:

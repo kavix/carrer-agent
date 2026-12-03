@@ -15,7 +15,12 @@ from carrer_agent.models.schemas import (
 from carrer_agent.repositories.base import SafeMigrateRepository
 
 _SUFFIX_PATTERN = re.compile(
-    r"\b(pvt|ltd|limited|private|foreign|employment|agency|services|overseas|manpower|recruiters|recruitment)\b",
+    r"\b("
+    r"pvt|ltd|limited|private|foreign|employment|agency|services|overseas|"
+    r"manpower|recruiters|recruitment|travels|travel|tours|enterprises|"
+    r"international|holdings|group|co|company|"
+    r"widesha|videsha|rakiya|sewa|ayathanaya"
+    r")\b",
     re.IGNORECASE,
 )
 
