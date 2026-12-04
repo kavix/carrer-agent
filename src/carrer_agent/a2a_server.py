@@ -1,6 +1,8 @@
 """A2A (Agent-to-Agent) ASGI servers for SafeMigrate services."""
 
 import os
+from functools import lru_cache
+from typing import Any
 
 from google.adk.a2a.utils.agent_to_a2a import to_a2a
 
@@ -23,21 +25,24 @@ def _resolve_a2a_endpoint(default_port: int) -> tuple[str, int, str]:
     return "0.0.0.0", int(os.getenv("PORT", str(default_port))), "http"
 
 
-_agency_host, _agency_port, _agency_proto = _resolve_a2a_endpoint(8001)
-_coord_host, _coord_port, _coord_proto = _resolve_a2a_endpoint(8002)
+@lru_cache(maxsize=1)
+def create_agency_a2a_app() -> Any:
+    """Lazily build the standalone A2A server for SLBFE agency & fee checks."""
+    host, port, proto = _resolve_a2a_endpoint(8001)
+    return to_a2a(create_agency_vacancy_agent(), host=host, port=port, protocol=proto)
 
-# Standalone A2A server for external NGOs / partner bots querying SLBFE agency & fee checks.
-agency_a2a_app = to_a2a(
-    create_agency_vacancy_agent(),
-    host=_agency_host,
-    port=_agency_port,
-    protocol=_agency_proto,
-)
 
-# Full SafeMigrate A2A server exposing the multi-agent coordinator.
-safemigrate_a2a_app = to_a2a(
-    build_coordinator_agent(),
-    host=_coord_host,
-    port=_coord_port,
-    protocol=_coord_proto,
-)
+@lru_cache(maxsize=1)
+def create_safemigrate_a2a_app() -> Any:
+    """Lazily build the full SafeMigrate coordinator A2A server."""
+    host, port, proto = _resolve_a2a_endpoint(8002)
+    return to_a2a(build_coordinator_agent(), host=host, port=port, protocol=proto)
+
+
+def __getattr__(name: str) -> Any:
+    """Provide lazy module-level aliases for ASGI servers (e.g. uvicorn)."""
+    if name == "agency_a2a_app":
+        return create_agency_a2a_app()
+    if name == "safemigrate_a2a_app":
+        return create_safemigrate_a2a_app()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

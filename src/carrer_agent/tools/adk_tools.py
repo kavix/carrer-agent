@@ -10,12 +10,15 @@ from typing import Any, Optional
 
 from carrer_agent.models.schemas import ContractExtractionResult, Finding, SeverityLevel
 from carrer_agent.repositories import SafeMigrateRepository, get_repository
-from carrer_agent.repositories.seed_data import (
-    SLBFE_AGENCY_SOURCE,
-    SLBFE_CHARTER_SOURCE,
-)
+from carrer_agent.repositories.seed_data import SLBFE_AGENCY_SOURCE
 from carrer_agent.tools.agency import check_license_validity, lookup_agency
 from carrer_agent.tools.contract import apply_contract_rules
+from carrer_agent.tools.findings import (
+    build_agency_findings,
+    build_fee_findings,
+    build_license_findings,
+    build_vacancy_findings,
+)
 from carrer_agent.tools.jev_decisions import (
     jev_screen_scam_signals,
     jev_triage_message,
@@ -28,8 +31,12 @@ from carrer_agent.tools.vacancy_fee import (
     lookup_vacancy,
 )
 
-_DEFAULT_REPO: SafeMigrateRepository = get_repository()
 _VALID_SEVERITIES: set[str] = {"info", "warning", "high", "critical"}
+
+
+def _repo() -> SafeMigrateRepository:
+    """Lazily retrieve the configured SafeMigrate repository."""
+    return get_repository()
 
 
 def _coerce_finding(item: dict[str, Any]) -> Finding:
@@ -115,78 +122,8 @@ def lookup_agency_tool(
         phone_mismatch (clone detection), owner_overlap_warning, source_url,
         and deterministic `findings` ready for `calculate_risk_score_tool`.
     """
-    res = lookup_agency(_DEFAULT_REPO, name=name, phone=phone, address=address)
-    findings: list[Finding] = []
-    source_date = res.last_updated.isoformat() if res.last_updated else None
-    source_url = res.source_url or SLBFE_AGENCY_SOURCE
-
-    if res.match_status == "not_found":
-        findings.append(
-            Finding(
-                checker="agency",
-                label="agency_not_found",
-                severity="high",
-                points=40,
-                evidence_text=(
-                    f"Agency '{name or phone or 'unknown'}' was not found on the official SLBFE list."
-                ),
-                source_url=SLBFE_AGENCY_SOURCE,
-            )
-        )
-    else:
-        if res.phone_mismatch:
-            findings.append(
-                Finding(
-                    checker="agency",
-                    label="clone_agency_phone_mismatch",
-                    severity="critical",
-                    points=50,
-                    evidence_text=(
-                        f"Name resembles '{res.official_name}' ({res.license_no}), "
-                        f"but the phone number does not match official SLBFE records "
-                        f"({', '.join(res.official_phones)})."
-                    ),
-                    source_url=source_url,
-                    source_date=source_date,
-                )
-            )
-        if res.status in ("suspended", "cancelled"):
-            findings.append(
-                Finding(
-                    checker="agency",
-                    label="agency_suspended_or_cancelled",
-                    severity="critical",
-                    points=60,
-                    evidence_text=f"Agency '{res.official_name}' license status is {res.status}.",
-                    source_url=source_url,
-                    source_date=source_date,
-                )
-            )
-        elif res.status == "expired":
-            findings.append(
-                Finding(
-                    checker="agency",
-                    label="agency_license_expired",
-                    severity="high",
-                    points=30,
-                    evidence_text=f"Agency '{res.official_name}' license has expired.",
-                    source_url=source_url,
-                    source_date=source_date,
-                )
-            )
-        if res.owner_overlap_warning:
-            findings.append(
-                Finding(
-                    checker="agency",
-                    label="cancelled_owner_overlap",
-                    severity="high",
-                    points=40,
-                    evidence_text=res.owner_overlap_warning,
-                    source_url=source_url,
-                    source_date=source_date,
-                )
-            )
-
+    res = lookup_agency(_repo(), name=name, phone=phone, address=address)
+    findings = build_agency_findings(res, queried_label=name or phone or "unknown")
     data = res.model_dump(mode="json")
     data["findings"] = [f.model_dump(mode="json") for f in findings]
     return data
@@ -202,36 +139,11 @@ def check_license_validity_tool(agency_id: str) -> dict:
         Dict with status, issued_on, expires_on, days_until_expiry, source_url,
         and `findings`.
     """
-    res = check_license_validity(_DEFAULT_REPO, agency_id=agency_id)
+    res = check_license_validity(_repo(), agency_id=agency_id)
     if res is None:
         return {"found": False, "agency_id": agency_id, "findings": []}
 
-    findings: list[Finding] = []
-    if res.status in ("suspended", "cancelled"):
-        findings.append(
-            Finding(
-                checker="license",
-                label="license_suspended_or_cancelled",
-                severity="critical",
-                points=60,
-                evidence_text=f"License status is {res.status} (expired/updated {res.expires_on}).",
-                source_url=res.source_url,
-                source_date=res.last_updated.isoformat(),
-            )
-        )
-    elif res.status == "expired":
-        findings.append(
-            Finding(
-                checker="license",
-                label="license_expired",
-                severity="high",
-                points=30,
-                evidence_text=f"License expired on {res.expires_on.isoformat()}.",
-                source_url=res.source_url,
-                source_date=res.last_updated.isoformat(),
-            )
-        )
-
+    findings = build_license_findings(res)
     data = {"found": True, **res.model_dump(mode="json")}
     data["findings"] = [f.model_dump(mode="json") for f in findings]
     return data
@@ -255,26 +167,13 @@ def lookup_vacancy_tool(
         Dict with found flag, matched_job_orders, source_url, last_updated, and `findings`.
     """
     res = lookup_vacancy(
-        _DEFAULT_REPO,
+        _repo(),
         country=country,
         job_title=job_title,
         employer=employer,
         agency_id=agency_id,
     )
-    findings: list[Finding] = []
-    if not res.found:
-        findings.append(
-            Finding(
-                checker="vacancy",
-                label="vacancy_not_found",
-                severity="warning",
-                points=25,
-                evidence_text=(
-                    f"No approved SLBFE job order found for '{job_title}' in {country}."
-                ),
-                source_url=SLBFE_AGENCY_SOURCE,
-            )
-        )
+    findings = build_vacancy_findings(res, country=country, job_title=job_title)
     data = res.model_dump(mode="json")
     data["findings"] = [f.model_dump(mode="json") for f in findings]
     return data
@@ -294,27 +193,12 @@ def check_fee_tool(country: str, job_category: str, amount_lkr: float) -> dict:
         and `findings`.
     """
     res = check_fee(
-        _DEFAULT_REPO,
+        _repo(),
         country=country,
         job_category=job_category,
         amount_lkr=amount_lkr,
     )
-    findings: list[Finding] = []
-    if res.status == "above_limit":
-        findings.append(
-            Finding(
-                checker="fee",
-                label="fee_above_limit",
-                severity="high",
-                points=30,
-                evidence_text=(
-                    f"Demanded fee ({amount_lkr:,.0f} LKR) exceeds published maximum "
-                    f"({res.max_fee_lkr:,.0f} LKR, effective {res.effective_date})."
-                ),
-                source_url=res.source_url or SLBFE_CHARTER_SOURCE,
-                source_date=res.effective_date.isoformat() if res.effective_date else None,
-            )
-        )
+    findings = build_fee_findings(res, amount_lkr=amount_lkr)
     data = res.model_dump(mode="json")
     data["findings"] = [f.model_dump(mode="json") for f in findings]
     return data
@@ -374,7 +258,7 @@ def check_contract_terms_tool(
         salary_deductions=salary_deductions,
         unreadable_pages=unreadable_pages or [],
     )
-    findings, missing = apply_contract_rules(_DEFAULT_REPO, contract, country=country)
+    findings, missing = apply_contract_rules(_repo(), contract, country=country)
     return {
         "missing_key_data": missing,
         "findings": [f.model_dump(mode="json") for f in findings],
@@ -400,7 +284,7 @@ def cross_validate_findings_tool(
         deduped[(parsed.checker, parsed.label)] = parsed
 
     if country and job_title:
-        vac = lookup_vacancy(_DEFAULT_REPO, country=country, job_title=job_title, agency_id=agency_id)
+        vac = lookup_vacancy(_repo(), country=country, job_title=job_title, agency_id=agency_id)
         if vac.found and vac.matched_job_orders:
             from carrer_agent.models.schemas import AdExtractionResult
             from carrer_agent.tools.contract import cross_check_consistency
@@ -455,7 +339,7 @@ def find_contact_tool(situation: str, location: Optional[str] = None) -> dict:
     Returns:
         Dict with list of verified official contacts.
     """
-    contacts = find_contact(_DEFAULT_REPO, situation=situation, location=location)
+    contacts = find_contact(_repo(), situation=situation, location=location)
     return {"contacts": [c.model_dump(mode="json") for c in contacts]}
 
 
@@ -479,7 +363,7 @@ def create_handoff_summary_tool(
     from carrer_agent.models.schemas import RiskVerdict
 
     verdict = RiskVerdict.model_validate(verdict_dict)
-    contacts = find_contact(_DEFAULT_REPO, situation=situation, location=country)
+    contacts = find_contact(_repo(), situation=situation, location=country)
     summary = create_handoff_summary(
         verdict=verdict,
         contacts=contacts,

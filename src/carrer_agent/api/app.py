@@ -37,9 +37,9 @@ def create_app(
     """Create the SafeMigrate FastAPI application."""
     a2a_lifespan = None
     if mount_a2a:
-        from carrer_agent.a2a_server import safemigrate_a2a_app
+        from carrer_agent.a2a_server import create_safemigrate_a2a_app
 
-        a2a_lifespan = getattr(safemigrate_a2a_app.router, "lifespan_context", None)
+        a2a_lifespan = getattr(create_safemigrate_a2a_app().router, "lifespan_context", None)
 
     app = FastAPI(
         title="SafeMigrate API",
