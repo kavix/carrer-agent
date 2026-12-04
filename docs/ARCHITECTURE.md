@@ -8,10 +8,10 @@ This document explains every component in SafeMigrate, how they connect at runti
 
 | Component | Module / Entrypoint | Default Port / Mode | Primary Dependencies | Purpose |
 |---|---|---|---|---|
-| **FastAPI Gateway** | `carrer_agent.api.app:app` | `:8000` (HTTP) | `fastapi`, `uvicorn`, `pydantic`, `sqlalchemy` | Deterministic REST checks (`/check/agency`, `/check/fee`, `/check/full`), WhatsApp webhook, admin stats/ingest, and `/agent/chat` |
+| **FastAPI Gateway** | `carrer_agent.api.app:app` (`api/routers/*`, `api/security.py`, `services/verification_service.py`) | `:8000` (HTTP + mounted A2A) | `fastapi`, `uvicorn`, `pydantic`, `sqlalchemy` | Modular REST routers (`/check/*`, `/admin/*`, `/agent/chat`, `/webhook/whatsapp`), security middleware, plus mounted `safemigrate_a2a_app` (`/.well-known/agent-card.json` & `/`) |
 | **Agency A2A Oracle** | `carrer_agent.a2a_server:agency_a2a_app` | `:8001` (A2A) | `a2a-sdk`, `sse-starlette`, `google-adk` | Standalone A2A server exposing `agency_vacancy_agent` + `/.well-known/agent-card.json` |
-| **Coordinator A2A Server** | `carrer_agent.a2a_server:safemigrate_a2a_app` | `:8002` (A2A) | `a2a-sdk`, `sse-starlette`, `google-adk` | Full multi-agent coordinator exposed over A2A; delegates to `agency_a2a_app` when `SAFEMIGRATE_USE_REMOTE_A2A=true` |
-| **Telegram A2A Bot** | `carrer_agent.telegram_bot:cli_main` (`safemigrate-telegram`) | Long-polling | `httpx`, `a2a-sdk`, `python-dotenv` | Worker-facing Telegram bot acting as an A2A client with per-chat `context_id` |
+| **Coordinator A2A Server** | `carrer_agent.a2a_server:safemigrate_a2a_app` | `:8002` (or mounted on `:8000`) | `a2a-sdk`, `sse-starlette`, `google-adk` | Full multi-agent coordinator exposed over A2A; advertises `RAILWAY_PUBLIC_DOMAIN` when deployed on Railway and delegates to `agency_a2a_app` when `SAFEMIGRATE_USE_REMOTE_A2A=true` |
+| **Telegram A2A Bot** | `carrer_agent.telegram_bot:cli_main` (`safemigrate-telegram`) | Long-polling | `httpx`, `a2a-sdk`, `python-dotenv` | Worker-facing Telegram bot acting as an A2A client with per-chat `context_id`, URL scheme normalization, and raw-dict response formatting |
 | **ADK Dev UI** | `uv run adk web src/carrer_agent` | `:8000` (Dev only) | `google-adk` | Local interactive agent inspector & trace viewer |
 | **Coordinator & Specialists** | `carrer_agent.agents.coordinator`, `specialists` | In-process or Remote A2A | `google-adk`, `litellm` | `safemigrate_checker` orchestrating 5 specialist agents |
 | **Model Router** | `carrer_agent.model_router` | In-process | `google-adk`, `litellm`, `python-dotenv` | Primary selection (Gemini / Groq / Mistral) + 429/quota fallback |
@@ -54,7 +54,14 @@ flowchart LR
 
 ### B. Deterministic FastAPI Flow (`/check/agency`, `/check/fee`, `/check/full`)
 
-The FastAPI endpoints in [`src/carrer_agent/api/app.py`](../src/carrer_agent/api/app.py) bypass LLM orchestration completely and call the Python checkers + `calculate_risk_score` directly for low-latency, deterministic JSON responses.
+The modular routers in [`src/carrer_agent/api/routers/`](../src/carrer_agent/api/routers/checks.py) validate HTTP payloads and call [`src/carrer_agent/services/verification_service.py`](../src/carrer_agent/services/verification_service.py) directly, bypassing LLM orchestration for low-latency deterministic JSON responses.
+
+### C. Security Controls (`api/security.py`)
+
+- **Admin Auth (`require_admin_key`)**: `/admin/stats` and `/admin/ingest` require `X-API-Key` or `Authorization: Bearer <SAFEMIGRATE_ADMIN_KEY>` when set, and fail closed (`503`) if `SAFEMIGRATE_ENV=production` without a key.
+- **Rate Limiting (`SlidingWindowRateLimiter`)**: Limits `POST /agent/chat` per client IP (`SAFEMIGRATE_RATE_LIMIT_PER_MIN`, default `30`).
+- **WhatsApp Signature (`verify_whatsapp_signature`)**: Validates Meta `X-Hub-Signature-256` when `WHATSAPP_APP_SECRET` is configured.
+- **Security Headers (`SecurityHeadersMiddleware`)**: Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/check/*` and `/admin/*`.
 
 ---
 
@@ -107,7 +114,7 @@ Defined in [`src/carrer_agent/repositories/db_models.py`](../src/carrer_agent/re
 - `job_orders` — Approved SLBFE foreign job orders (`agency_id`, `country`, `job_category`, `min_salary_currency`, `min_salary_amount`, `approved_vacancies`, `remaining_vacancies`, `max_chargeable_fee_lkr`).
 - `fee_limits` — Published SLBFE maximum chargeable fee limits by country & job category.
 - `country_contract_rules` — Country-specific minimum wage, max working hours, and mandatory clauses.
-- `official_contacts` — Verified hotlines (SLBFE `1989`, Sri Lanka embassies, CID).
+- `official_contacts` — Verified hotlines (SLBFE `1989`, CID) and 50+ Sri Lankan diplomatic missions worldwide (with country alias matching in `tools/safety.py`).
 - `verification_checks` — Anonymized check audit log (no PII, no passport/NIC numbers).
 - `check_feedback` — User helpfulness feedback linked to `check_id`.
 
@@ -126,4 +133,9 @@ Defined in [`src/carrer_agent/repositories/db_models.py`](../src/carrer_agent/re
 | `SAFEMIGRATE_AGENCY_A2A_URL` | `http://localhost:8001` | Coordinator → Agency A2A Oracle |
 | `SAFEMIGRATE_A2A_URL` | `http://localhost:8002` | `safemigrate-telegram` → Coordinator A2A Server |
 | `TELEGRAM_BOT_TOKEN` | — | `safemigrate-telegram` |
+| `SAFEMIGRATE_ENV` | `development` | `api/security.py` (`production` enforces `SAFEMIGRATE_ADMIN_KEY`) |
+| `SAFEMIGRATE_ADMIN_KEY` | — | `api/security.py` (`X-API-Key` / `Bearer` for `/admin/*`) |
+| `SAFEMIGRATE_RATE_LIMIT_PER_MIN` | `30` | `api/routers/agent.py` (`SlidingWindowRateLimiter`) |
+| `WHATSAPP_APP_SECRET` | — | `api/security.py` (`X-Hub-Signature-256` verification) |
+| `RAILWAY_PUBLIC_DOMAIN` | — | `a2a_server.py` (advertises `https://<domain>:443` in AgentCard) |
 | `SLBFE_VERIFY_SSL` | `false` | `SlbfeHttpClient` (`applications.slbfe.lk` TLS chain workaround) |

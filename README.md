@@ -119,33 +119,44 @@ classDiagram
 
 | Layer | Technology |
 | :--- | :--- |
-| **Agent Framework** | Google ADK (`google-adk`) + Gemini (`google-genai`) |
+| **Agent Framework** | Google ADK (`google-adk`), `safemigrate_checker` + 5 specialists |
+| **LLM Routing & Fallback** | Gemini (`google-genai`) + Groq / Mistral rotation via `litellm` |
 | **System-1 Decision Model** | Jev (`typesafe-sdk`) for fast emergency, intent, language, scam & injection gating |
-| **Core Language** | Python 3.12+ managed with `uv` |
+| **API, Security & A2A** | FastAPI (modular routers + `api/security.py`), `a2a-sdk`, `sse-starlette` |
+| **Channels** | Telegram A2A Bot (`safemigrate-telegram`), WhatsApp webhook (`X-Hub-Signature-256`) |
+| **Database & Ingestion** | SQLAlchemy (SQLite / Postgres via `psycopg`), `httpx`, `beautifulsoup4` (live SLBFE) |
 | **Validation & Matching** | Pydantic v2, `rapidfuzz`, Pillow |
-| **Testing** | `pytest` (25 unit & integration tests) |
+| **Testing** | `pytest` (52 unit & integration tests) |
 
 ---
 
 ## Project Structure
 
 ```text
+├── AGENTS.md                        # AAIF-standard repo rules, security & layering invariants
+├── Dockerfile & docker-compose.yml  # Postgres, Agency A2A (:8001), Coordinator A2A (:8002), API (:8000), Telegram bot
 ├── docs/
-│   └── PROJECT_PLAN.md              # Full technical plan, architecture & function reference
+│   ├── ARCHITECTURE.md              # Component architecture, A2A/Telegram workflows & tool-call dependency matrix
+│   └── PROJECT_PLAN.md              # Full technical plan, data model & evaluation plan
 ├── src/carrer_agent/
-│   ├── agent.py                     # Google ADK root_agent (safemigrate_checker)
-│   ├── models/schemas.py            # Pydantic models for records, findings, and verdicts
-│   ├── repositories/                # Repository interface + seeded SLBFE sample data
-│   └── tools/
-│       ├── adk_tools.py             # JSON-serializable ADK FunctionTool wrappers
-│       ├── agency.py                # Fuzzy agency matching, clone & license checks
-│       ├── contract.py              # Contract rule checker & ad-vs-contract cross-checker
-│       ├── jev_decisions.py         # Jev System-1 triage & scam/injection screening
-│       ├── preprocessing.py         # In-memory image resize & EXIF stripping
-│       ├── safety.py                # Emergency pre-router & official contact finder
-│       ├── scoring.py               # Fixed-rule risk scorer & handoff summary
-│       └── vacancy_fee.py           # Job order lookup, fee limit check & scam rules
-└── tests/                           # Pytest suite across all checkers and ADK tools
+│   ├── agent.py                     # Google ADK root_agent entry point
+│   ├── a2a_server.py                # A2A ASGI apps (agency_a2a_app & safemigrate_a2a_app)
+│   ├── model_router.py              # Multi-provider primary selection & 429/quota fallback
+│   ├── telegram_bot.py              # Telegram A2A client bot (per-chat context_id)
+│   ├── agents/                      # Coordinator (with RemoteA2aAgent support) + 5 specialists
+│   ├── api/
+│   │   ├── app.py                   # FastAPI gateway factory + A2A lifespan mount
+│   │   ├── schemas.py               # HTTP request models
+│   │   ├── security.py              # Admin API-key auth, rate limiter, WhatsApp HMAC, security headers
+│   │   └── routers/                 # checks.py, admin.py, agent.py, webhooks.py
+│   ├── services/                    # Verification orchestration (verification_service.py)
+│   ├── tools/                       # Deterministic checkers + adk_tools.py wrappers
+│   ├── ingestion/                   # Live SLBFE parsers, HTTP client & safemigrate-ingest CLI
+│   ├── cache/                       # In-memory TTL cache for SLBFE pages
+│   ├── repositories/                # SQLAlchemy ORM, SqlSafeMigrateRepository & 53 SEED_CONTACTS
+│   ├── evals/                       # Automated evaluation runner & seed cases
+│   └── models/schemas.py            # Core Pydantic domain models
+└── tests/                           # 52 pytest tests across checkers, API, security, A2A, ingestion & Telegram
 ```
 
 ---
@@ -161,28 +172,34 @@ uv sync
 ```zsh
 cp .env.example .env
 ```
-Edit `.env` and add your keys:
-```env
-GOOGLE_API_KEY=your-gemini-api-key-here
-SAFEMIGRATE_MODEL=gemini-2.5-flash
+Edit `.env` and add your keys (`GOOGLE_API_KEY`, optional `GROQ_API_KEY` / `MISTRAL_API_KEY` / `TYPESAFE_API_KEY`, `TELEGRAM_BOT_TOKEN`, and `SAFEMIGRATE_ADMIN_KEY` for production).
 
-# Optional: enables Jev System-1 triage & semantic scam/injection screening
-TYPESAFE_API_KEY=your-typesafe-api-key-here
-JEV_MODEL=jev-latest
-```
+### 3. Run Locally
 
-### 3. Run the Google ADK Web UI
-```zsh
-uv run adk web src
-```
-Open the local URL printed in the terminal (usually `http://127.0.0.1:8000`) and select **`carrer_agent`**.
+- **Google ADK Dev UI (with traces):**
+  ```zsh
+  uv run adk web src
+  ```
+- **FastAPI + Mounted A2A Server (`:8000`):**
+  ```zsh
+  uv run uvicorn carrer_agent.api.app:app --host 0.0.0.0 --port 8000
+  ```
+- **Telegram A2A Bot (requires `TELEGRAM_BOT_TOKEN` & `SAFEMIGRATE_A2A_URL`):**
+  ```zsh
+  uv run safemigrate-telegram
+  ```
+- **Live SLBFE Data Ingestion:**
+  ```zsh
+  uv run safemigrate-ingest --letters A   # or omit --letters for all A–Z
+  ```
+- **Docker Compose (Postgres + A2A + API + optional Telegram profile):**
+  ```zsh
+  docker compose up --build
+  # or include Telegram bot:
+  docker compose --profile telegram up --build
+  ```
 
-### 4. Run in Terminal (CLI)
-```zsh
-uv run adk run src/carrer_agent
-```
-
-### 5. Run Tests
+### 4. Run Tests
 ```zsh
 uv run pytest -v
 ```
@@ -200,7 +217,9 @@ uv run pytest -v
 
 ## Documentation & Community
 
-- [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) — Full SafeMigrate design, data model, evaluation plan, and function reference
+- [AGENTS.md](AGENTS.md) — Architecture, safety/PII invariants, and security rules for contributors & AI agents
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Components, A2A/Telegram/SLBFE workflows, and tool-call dependency matrix
+- [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) — Full SafeMigrate design, data model, and evaluation plan
 - [CONTRIBUTING.md](CONTRIBUTING.md) — How to set up locally and contribute
 - [SECURITY.md](SECURITY.md) — Privacy commitments and vulnerability reporting
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Community standards
